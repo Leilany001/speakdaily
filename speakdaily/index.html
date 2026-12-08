@@ -1,0 +1,144 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Speak Daily">
+<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon.svg"><title>Speak Daily</title>
+<style>
+:root{--bg:#f7f4ee;--ink:#1d2433;--acc:#1f3a5f;--mut:#6b7280;--card:#fff}
+*{box-sizing:border-box}body{margin:0;font:16px -apple-system,system-ui,sans-serif;background:var(--bg);color:var(--ink);padding:env(safe-area-inset-top) 0 90px}
+header{padding:16px 18px 4px}h1{font-size:22px;margin:0}h2{font-size:17px;margin:0 0 8px}.mut{color:var(--mut);font-size:14px}
+.card{background:var(--card);border-radius:14px;padding:14px;margin:12px;box-shadow:0 1px 3px #0001}
+button{background:var(--acc);color:#fff;border:0;border-radius:10px;padding:10px 14px;font-size:15px;margin:4px 4px 4px 0}
+button.ghost{background:#e8ecf2;color:var(--acc)}input,textarea{width:100%;font:inherit;padding:10px;border:1px solid #ddd;border-radius:10px;margin:4px 0}
+textarea{min-height:90px}video{width:100%;border-radius:10px;background:#000;margin-top:6px}
+.sub{min-height:44px;background:#111;color:#fff;padding:8px;border-radius:8px;text-align:center;margin-top:6px;font-size:17px}
+.timer{font-size:44px;font-weight:700;text-align:center;color:var(--acc)}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#fff;border-top:1px solid #ddd;padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;background:none;color:var(--mut);margin:0;border-radius:0;font-size:13px;padding:12px 0}nav button.on{color:var(--acc);font-weight:700}
+.grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}.d{padding:8px 0;border-radius:8px;font-size:14px}
+.d.has{background:#dbe5f1}.d.full{background:var(--acc);color:#fff}.d.sel{outline:2px solid #c48a2c}.d.today{font-weight:800}
+.row{display:flex;gap:6px}.row>*{flex:1}.chip{display:inline-block;background:#eef1f6;border-radius:20px;padding:4px 10px;margin:3px;font-size:14px}
+.chip b{margin-left:6px;color:#a33}.hide{display:none}
+</style></head><body>
+<header><h1>Speak Daily</h1><div class="mut" id="dateLbl"></div></header>
+<main>
+<section id="today">
+ <div class="card"><h2>Word of the day</h2><div id="wotd" class="mut">Add words in the Words tab.</div></div>
+ <div class="card"><h2>1. Shadow a speaker</h2>
+  <div class="mut">Upload a clip (and optional .srt or .vtt subtitles). Press Shadow: the clip plays while you record yourself.</div>
+  <label class="mut">Clip</label><input type="file" id="clipIn" accept="video/*">
+  <label class="mut">Subtitles (optional)</label><input type="file" id="subIn" accept=".srt,.vtt,text/*">
+  <video id="clipV" playsinline controls></video><div class="sub" id="subLine"></div>
+  <video id="camV" playsinline muted class="hide"></video>
+  <button id="shadowBtn">Shadow</button><button class="ghost" id="compareBtn">Compare side by side</button>
+  <div id="shadowOut"></div></div>
+ <div class="card"><h2>2. 60-second speech</h2>
+  <div id="topic" class="mut">Tap for a topic from your list.</div>
+  <button class="ghost" id="topicBtn">New topic</button><button id="talkBtn">Start 60s</button>
+  <div class="timer" id="timer">60</div><video id="cam2" playsinline muted class="hide"></video><div id="talkOut"></div></div>
+ <div class="card"><h2>Notes and thoughts</h2><textarea id="notes" placeholder="What felt natural? What to try tomorrow?"></textarea><button id="saveNotes">Save</button></div>
+</section>
+<section id="cal" class="hide"><div class="card">
+ <div class="row"><button class="ghost" id="prevM">‹</button><h2 id="mLbl" style="text-align:center;margin-top:12px"></h2><button class="ghost" id="nextM">›</button></div>
+ <div class="grid mut"><div>S</div><div>M</div><div>T</div><div>W</div><div>T</div><div>F</div><div>S</div></div>
+ <div class="grid" id="grid"></div><div class="mut" style="margin-top:8px">Light: some practice. Dark: shadow + speech + notes.</div></div>
+ <div class="card" id="dayView"></div></section>
+<section id="words" class="hide">
+ <div class="card"><h2>Add a word</h2><div class="row"><input id="wIn" placeholder="e.g. lucid"><button id="wAdd" style="flex:0">Add</button></div>
+  <div id="wInfo"></div></div>
+ <div class="card"><h2>Review</h2><div id="quiz" class="mut">Add a few words to start reviewing.</div></div>
+ <div class="card"><h2>My words</h2><div id="wList"></div></div></section>
+<section id="topics" class="hide"><div class="card"><h2>My topics</h2>
+ <div class="row"><input id="tIn" placeholder="e.g. Explain CPM to a friend"><button id="tAdd" style="flex:0">Add</button></div>
+ <div id="tList"></div></div>
+ <div class="card"><h2>Backup</h2><div class="mut">Exports words, topics, and notes (not videos). Save the file to iCloud Drive.</div>
+ <button id="exp">Export</button><label class="mut">Import</label><input type="file" id="imp" accept=".json"></div></section>
+</main>
+<nav><button data-t="today" class="on">Today</button><button data-t="cal">Calendar</button><button data-t="words">Words</button><button data-t="topics">Topics</button></nav>
+<script>
+const $=id=>document.getElementById(id);const key=d=>d.toLocaleDateString('en-CA');const TODAY=key(new Date());
+// ---- IndexedDB ----
+let db;const open=()=>new Promise(r=>{const q=indexedDB.open('speakdaily',1);q.onupgradeneeded=()=>{const d=q.result;d.createObjectStore('kv');d.createObjectStore('days');d.createObjectStore('vids')};q.onsuccess=()=>{db=q.result;r()}});
+const tx=(s,m,f)=>new Promise((r,j)=>{const t=db.transaction(s,m);const q=f(t.objectStore(s));t.oncomplete=()=>r(q&&q.result);t.onerror=j});
+const get=(s,k)=>tx(s,'readonly',o=>o.get(k)),put=(s,k,v)=>tx(s,'readwrite',o=>o.put(v,k)),all=s=>tx(s,'readonly',o=>o.getAll()),keys=s=>tx(s,'readonly',o=>o.getAllKeys());
+const day=async k=>(await get('days',k))||{date:k};const saveDay=d=>put('days',d.date,d);
+// ---- tabs ----
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x===b));
+ ['today','cal','words','topics'].forEach(t=>$(t).classList.toggle('hide',t!==b.dataset.t));if(b.dataset.t==='cal')drawCal();if(b.dataset.t==='words')drawWords();if(b.dataset.t==='topics')drawTopics()});
+$('dateLbl').textContent=new Date().toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'});
+// ---- recording ----
+const mime=()=>['video/mp4','video/webm'].find(t=>window.MediaRecorder&&MediaRecorder.isTypeSupported(t))||'';
+async function startRec(preview){const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'},audio:true});
+ preview.srcObject=s;preview.classList.remove('hide');preview.play();const rec=new MediaRecorder(s,mime()?{mimeType:mime()}:{});const ch=[];
+ rec.ondataavailable=e=>e.data.size&&ch.push(e.data);rec.start();
+ return ()=>new Promise(r=>{rec.onstop=()=>{s.getTracks().forEach(t=>t.stop());preview.srcObject=null;preview.classList.add('hide');r(new Blob(ch,{type:rec.mimeType||'video/mp4'}))};rec.stop()})}
+const vidEl=(b,label)=>{const w=document.createElement('div');w.innerHTML=`<div class="mut">${label}</div>`;const v=document.createElement('video');v.controls=true;v.playsInline=true;v.src=URL.createObjectURL(b);w.appendChild(v);return w};
+async function saveVid(kind,blob){const d=await day(TODAY);const id=TODAY+'-'+kind;await put('vids',id,blob);d[kind]=id;await saveDay(d)}
+// ---- subtitles ----
+let cues=[];const ts=s=>{const p=s.trim().replace(',','.').split(':').map(Number);return p.length===3?p[0]*3600+p[1]*60+p[2]:p[0]*60+p[1]};
+function parseSubs(t){cues=[];t.replace(/\r/g,'').split(/\n\n+/).forEach(b=>{const l=b.split('\n');const i=l.findIndex(x=>x.includes('-->'));if(i<0)return;const[a,z]=l[i].split('-->');cues.push({a:ts(a),z:ts(z.split(' ')[1]||z),t:l.slice(i+1).join(' ')})})}
+$('clipV').ontimeupdate=()=>{const t=$('clipV').currentTime;const c=cues.find(c=>t>=c.a&&t<=c.z);$('subLine').textContent=c?c.t:''};
+$('clipIn').onchange=async e=>{const f=e.target.files[0];if(!f)return;$('clipV').src=URL.createObjectURL(f);await put('vids',TODAY+'-clip',f);const d=await day(TODAY);d.clip=TODAY+'-clip';d.clipName=f.name;await saveDay(d)};
+$('subIn').onchange=async e=>{const f=e.target.files[0];if(!f)return;const t=await f.text();parseSubs(t);const d=await day(TODAY);d.subs=t;await saveDay(d)};
+// ---- shadow ----
+let stopShadow=null;
+$('shadowBtn').onclick=async()=>{if(!$('clipV').src)return alert('Upload a clip first.');
+ if(stopShadow){const b=await stopShadow();stopShadow=null;$('clipV').pause();$('shadowBtn').textContent='Shadow';await saveVid('shadow',b);$('shadowOut').replaceChildren(vidEl(b,'Your shadow take (saved)'));return}
+ stopShadow=await startRec($('camV'));$('clipV').currentTime=0;$('clipV').play();$('shadowBtn').textContent='Stop';$('clipV').onended=()=>stopShadow&&$('shadowBtn').click()};
+$('compareBtn').onclick=async()=>{const d=await day(TODAY);if(!d.shadow)return alert('Record a shadow take first.');const me=document.querySelector('#shadowOut video');
+ $('clipV').currentTime=0;me.currentTime=0;me.muted=false;$('clipV').muted=true;$('clipV').play();me.play();setTimeout(()=>{$('clipV').muted=false},0);
+ alert('Playing both. Clip is muted so you hear yourself; unmute it in its controls to hear the speaker.')};
+// ---- 60s ----
+const getL=async k=>(await get('kv',k))||[];
+$('topicBtn').onclick=async()=>{const t=await getL('topics');if(!t.length){$('topic').textContent='Add topics in the Topics tab.';return}
+ const p=t[Math.floor(Math.random()*t.length)];$('topic').innerHTML='<b>'+p+'</b>';const d=await day(TODAY);d.topic=p;await saveDay(d)};
+$('talkBtn').onclick=async()=>{if($('talkBtn').disabled)return;$('talkBtn').disabled=true;let n=60;$('timer').textContent=n;const stop=await startRec($('cam2'));
+ const iv=setInterval(async()=>{n--;$('timer').textContent=n;if(n<=0){clearInterval(iv);const b=await stop();await saveVid('talk',b);$('talkOut').replaceChildren(vidEl(b,'Your 60s take (saved)'));$('talkBtn').disabled=false}},1000)};
+// ---- notes ----
+$('saveNotes').onclick=async()=>{const d=await day(TODAY);d.notes=$('notes').value;await saveDay(d);$('saveNotes').textContent='Saved';setTimeout(()=>$('saveNotes').textContent='Save',1200)};
+// ---- words ----
+async function lookup(w){const o={word:w,def:'',ex:'',syn:[],box:0,due:TODAY};
+ try{const r=await (await fetch('https://api.dictionaryapi.dev/api/v2/entries/en/'+encodeURIComponent(w))).json();const m=r[0].meanings[0];o.pos=m.partOfSpeech;o.def=m.definitions[0].definition;o.ex=m.definitions.find(x=>x.example)?.example||'';o.syn=[...m.synonyms]}catch(e){}
+ try{const s=await (await fetch('https://api.datamuse.com/words?rel_syn='+encodeURIComponent(w)+'&max=8')).json();o.syn=[...new Set([...o.syn,...s.map(x=>x.word)])].slice(0,8)}catch(e){}return o}
+const card=o=>`<div><b>${o.word}</b> <span class="mut">${o.pos||''}</span><div>${o.def||'<span class="mut">No definition found offline.</span>'}</div>${o.ex?`<div class="mut">“${o.ex}”</div>`:''}<div>${o.syn.map(s=>`<span class="chip">${s}</span>`).join('')}</div></div>`;
+$('wAdd').onclick=async()=>{const w=$('wIn').value.trim().toLowerCase();if(!w)return;$('wInfo').textContent='Looking up…';const o=await lookup(w);const l=await getL('words');l.push(o);await put('kv','words',l);$('wIn').value='';$('wInfo').innerHTML=card(o);drawWords();showWotd()};
+async function drawWords(){const l=await getL('words');$('wList').innerHTML=l.map((o,i)=>`<span class="chip">${o.word}<b data-i="${i}">×</b></span>`).join('')||'<span class="mut">None yet.</span>';
+ $('wList').querySelectorAll('b').forEach(b=>b.onclick=async()=>{l.splice(b.dataset.i,1);await put('kv','words',l);drawWords()});quiz()}
+// spaced repetition (Leitner): intervals in days
+const IV=[1,2,4,8,16,32];
+async function quiz(){const l=await getL('words');const due=l.filter(o=>o.due<=TODAY);if(!due.length){$('quiz').innerHTML=l.length?'All caught up for today.':'Add a few words to start reviewing.';return}
+ const o=due[0];$('quiz').innerHTML=`<div class="mut">${due.length} due</div><div style="font-size:20px"><b>${o.word}</b></div><div class="mut">Use it in a sentence out loud, then reveal.</div><div id="ans" class="hide">${card(o)}</div><button class="ghost" id="rev">Reveal</button>`;
+ $('rev').onclick=()=>{$('ans').classList.remove('hide');$('rev').outerHTML='<button id="ok">Knew it</button><button class="ghost" id="no">Again</button>';
+  const grade=async g=>{o.box=g?Math.min(o.box+1,5):0;const d=new Date();d.setDate(d.getDate()+IV[o.box]);o.due=key(d);await put('kv','words',l);quiz()};$('ok').onclick=()=>grade(1);$('no').onclick=()=>grade(0)}}
+async function showWotd(){const d=await day(TODAY);const l=await getL('words');if(!d.word&&l.length){const seed=[...TODAY].reduce((a,c)=>a+c.charCodeAt(0),0);d.word=l[seed%l.length].word;await saveDay(d)}
+ const o=l.find(x=>x.word===d.word);if(o)$('wotd').innerHTML=card(o)}
+// ---- topics ----
+$('tAdd').onclick=async()=>{const t=$('tIn').value.trim();if(!t)return;const l=await getL('topics');l.push(t);await put('kv','topics',l);$('tIn').value='';drawTopics()};
+async function drawTopics(){const l=await getL('topics');$('tList').innerHTML=l.map((t,i)=>`<div class="chip">${t}<b data-i="${i}">×</b></div>`).join('')||'<span class="mut">None yet.</span>';
+ $('tList').querySelectorAll('b').forEach(b=>b.onclick=async()=>{l.splice(b.dataset.i,1);await put('kv','topics',l);drawTopics()})}
+// ---- calendar ----
+let view=new Date();view.setDate(1);let sel=TODAY;
+$('prevM').onclick=()=>{view.setMonth(view.getMonth()-1);drawCal()};$('nextM').onclick=()=>{view.setMonth(view.getMonth()+1);drawCal()};
+async function drawCal(){$('mLbl').textContent=view.toLocaleDateString(undefined,{month:'long',year:'numeric'});const ds=await all('days');const m={};ds.forEach(d=>m[d.date]=d);
+ const y=view.getFullYear(),mo=view.getMonth(),n=new Date(y,mo+1,0).getDate();let h='<div></div>'.repeat(new Date(y,mo,1).getDay());
+ for(let i=1;i<=n;i++){const k=key(new Date(y,mo,i)),d=m[k];const has=d&&(d.shadow||d.talk||d.notes),full=d&&d.shadow&&d.talk&&d.notes;
+  h+=`<div class="d ${full?'full':has?'has':''} ${k===sel?'sel':''} ${k===TODAY?'today':''}" data-k="${k}">${i}</div>`}
+ $('grid').innerHTML=h;$('grid').querySelectorAll('.d').forEach(e=>e.onclick=()=>{sel=e.dataset.k;drawCal()});showDay(sel)}
+async function showDay(k){const d=await day(k),v=$('dayView');v.innerHTML=`<h2>${new Date(k+'T12:00').toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'})}</h2>
+ <div><b>Word:</b> ${d.word||'—'}</div><div><b>Topic:</b> ${d.topic||'—'}</div><div><b>Clip:</b> ${d.clipName||'—'}</div>
+ <label class="mut">Notes</label><textarea id="dn">${d.notes||''}</textarea><button id="dns">Save notes</button>`;
+ $('dns').onclick=async()=>{d.notes=$('dn').value;await saveDay(d);if(k===TODAY)$('notes').value=d.notes;drawCal()};
+ for(const[kind,lab]of[['clip','Speaker clip'],['shadow','Shadow take'],['talk','60s take']])if(d[kind]){const b=await get('vids',d[kind]);if(b)v.appendChild(vidEl(b,lab))}}
+// ---- backup ----
+$('exp').onclick=async()=>{const data={words:await getL('words'),topics:await getL('topics'),days:(await all('days')).map(({subs,...r})=>r)};
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));a.download='speakdaily-'+TODAY+'.json';a.click()};
+$('imp').onchange=async e=>{const d=JSON.parse(await e.target.files[0].text());await put('kv','words',d.words||[]);await put('kv','topics',d.topics||[]);for(const x of d.days||[])await saveDay(x);alert('Imported.');location.reload()};
+// ---- init ----
+(async()=>{await open();if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
+ const d=await day(TODAY);$('notes').value=d.notes||'';if(d.subs)parseSubs(d.subs);
+ if(d.clip){const b=await get('vids',d.clip);if(b)$('clipV').src=URL.createObjectURL(b)}
+ if(d.shadow){const b=await get('vids',d.shadow);if(b)$('shadowOut').replaceChildren(vidEl(b,'Your shadow take (saved)'))}
+ if(d.talk){const b=await get('vids',d.talk);if(b)$('talkOut').replaceChildren(vidEl(b,'Your 60s take (saved)'))}
+ if(d.topic)$('topic').innerHTML='<b>'+d.topic+'</b>';showWotd();
+ if((await getL('topics')).length===0)await put('kv','topics',['Explain connectome predictive modeling to a friend','Why individual differences matter in neuroscience','What I learned in the lab this week','A paper that changed how I think','Pitch your PhD research in one minute','What fMRI can and cannot tell us']);
+ if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js')})();
+</script></body></html>
